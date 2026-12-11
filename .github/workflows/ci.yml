@@ -5,17 +5,35 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_call:
+    inputs:
+      allow_audit_advisory_only:
+        description: 'Run dependency audit visibly without failing the caller gate (temporary for Wave 0 P0 fixes before DEP-001)'
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: ci-reusable-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend-checks:
     name: Backend Validation (TypeCheck & Tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: 'npm'
@@ -28,6 +46,12 @@ jobs:
       - name: Generate Prisma Client
         working-directory: ./backend
         run: npx prisma generate
+
+      - name: Validate Prisma Schema
+        working-directory: ./backend
+        env:
+          DATABASE_URL: postgresql://ci_validate:ci_validate@localhost:5432/fleetupdate_ci?schema=public
+        run: npx prisma validate
 
       - name: TypeScript TypeCheck
         working-directory: ./backend
@@ -44,12 +68,17 @@ jobs:
   frontend-checks:
     name: Frontend Validation (TypeCheck & Build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: 'npm'
@@ -68,32 +97,47 @@ jobs:
         run: npm run build
 
   security-audit:
-    name: Dependency Security Audit
+    name: Dependency Security Audit (${{ matrix.target }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    continue-on-error: ${{ inputs.allow_audit_advisory_only == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [backend, frontend]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - name: Audit Backend Dependencies
-        working-directory: ./backend
-        run: npm audit --audit-level=high || true
+      - name: Setup Node.js 20
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
 
-      - name: Audit Frontend Dependencies
-        working-directory: ./frontend
-        run: npm audit --audit-level=high || true
+      - name: Audit ${{ matrix.target }} Dependencies
+        working-directory: ./${{ matrix.target }}
+        run: npm audit --audit-level=high
 
   secret-scanning:
     name: Secret Leak Detection (Gitleaks)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
-
