@@ -2,6 +2,14 @@ import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware.js';
 import { NotificationService } from '../core/notification.service.js';
 import { logAuditEvent } from '../middlewares/audit.middleware.js';
+import { rootLogger } from '../core/logger.js';
+import {
+  redactNotificationConfig,
+  mergeNotificationSettings,
+  resolveTestChannelConfig
+} from '../core/notification-redaction.js';
+
+const logger = rootLogger.child('SettingsController');
 
 export class SettingsController {
   public static async getNotificationSettings(
@@ -11,33 +19,7 @@ export class SettingsController {
   ): Promise<void> {
     try {
       const cfg = await NotificationService.getConfigAsync();
-
-      // Mask sensitive secrets for UI display
-      const safeConfig = {
-        enabled: cfg.enabled,
-        publicUrl: cfg.publicUrl || '',
-        webhookSecret: cfg.webhookSecret ? `${cfg.webhookSecret.slice(0, 4)}••••••••` : '',
-        homeAssistant: {
-          ...cfg.homeAssistant,
-          token: cfg.homeAssistant?.token ? '••••••••' : ''
-        },
-        nextcloudTalk: {
-          ...cfg.nextcloudTalk,
-          botSecret: cfg.nextcloudTalk?.botSecret ? '••••••••' : ''
-        },
-        discord: {
-          ...cfg.discord
-        },
-        telegram: {
-          ...cfg.telegram,
-          botToken: cfg.telegram?.botToken ? '••••••••' : ''
-        },
-        genericWebhook: {
-          ...cfg.genericWebhook
-        }
-      };
-
-      res.status(200).json({ settings: safeConfig });
+      res.status(200).json({ settings: redactNotificationConfig(cfg) });
     } catch (err) {
       next(err);
     }
@@ -49,24 +31,10 @@ export class SettingsController {
     next: NextFunction
   ): Promise<void> {
     try {
-      const updates = req.body || {};
       const current = await NotificationService.getConfigAsync();
+      const mergedUpdates = mergeNotificationSettings(current, req.body);
 
-      // Preserve existing secret values if masked placeholders are sent back
-      if (updates.webhookSecret && updates.webhookSecret.includes('••••')) {
-        delete updates.webhookSecret;
-      }
-      if (updates.homeAssistant?.token && updates.homeAssistant.token.includes('••••')) {
-        updates.homeAssistant.token = current.homeAssistant?.token || '';
-      }
-      if (updates.nextcloudTalk?.botSecret && updates.nextcloudTalk.botSecret.includes('••••')) {
-        updates.nextcloudTalk.botSecret = current.nextcloudTalk?.botSecret || '';
-      }
-      if (updates.telegram?.botToken && updates.telegram.botToken.includes('••••')) {
-        updates.telegram.botToken = current.telegram?.botToken || '';
-      }
-
-      const saved = await NotificationService.saveConfigAsync(updates);
+      const saved = await NotificationService.saveConfigAsync(mergedUpdates);
       await logAuditEvent(req, 'NOTIFICATION_SETTINGS_UPDATED', 'SYSTEM', 'notifications', {
         enabled: saved.enabled
       });
@@ -75,17 +43,16 @@ export class SettingsController {
       try {
         const { HomeAssistantSyncService } = await import('../services/ha-sync.service.js');
         await HomeAssistantSyncService.getInstance().restart();
-      } catch (haErr: any) {
+      } catch (haErr: unknown) {
         // Log warning but don't fail HTTP response
-        console.warn(`[SettingsController] HomeAssistantSyncService restart warning: ${haErr.message}`);
+        logger.warn('HomeAssistantSyncService restart warning', {
+          reason: haErr instanceof Error ? haErr.message : String(haErr)
+        });
       }
 
       res.status(200).json({
         message: 'Notification settings saved and encrypted in vault successfully.',
-        settings: {
-          ...saved,
-          webhookSecret: saved.webhookSecret ? `${saved.webhookSecret.slice(0, 4)}••••••••` : ''
-        }
+        settings: redactNotificationConfig(saved)
       });
     } catch (err) {
       next(err);
@@ -105,19 +72,8 @@ export class SettingsController {
         return;
       }
 
-      const current = NotificationService.getConfig();
-      let resolvedConfig = testCfg || {};
-
-      // If masked token, resolve real secret from current configuration
-      if (channel === 'homeAssistant' && resolvedConfig.token && resolvedConfig.token.includes('••••')) {
-        resolvedConfig.token = current.homeAssistant?.token || '';
-      }
-      if (channel === 'nextcloudTalk' && resolvedConfig.botSecret && resolvedConfig.botSecret.includes('••••')) {
-        resolvedConfig.botSecret = current.nextcloudTalk?.botSecret || '';
-      }
-      if (channel === 'telegram' && resolvedConfig.botToken && resolvedConfig.botToken.includes('••••')) {
-        resolvedConfig.botToken = current.telegram?.botToken || '';
-      }
+      const current = await NotificationService.getConfigAsync();
+      const resolvedConfig = resolveTestChannelConfig(channel, testCfg, current);
 
       const result = await NotificationService.testChannel(channel, resolvedConfig);
 

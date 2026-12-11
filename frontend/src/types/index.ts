@@ -63,7 +63,7 @@ export interface Host {
   credential?: {
     id: string;
     authType: string;
-    keyFingerprint?: string;
+    keyFingerprint?: string | null;
     updatedAt: string;
   };
   updateTasks?: UpdateTask[];

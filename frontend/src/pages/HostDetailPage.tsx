@@ -247,7 +247,7 @@ export const HostDetailPage: React.FC = () => {
             <div className="flex justify-between py-2">
               <span className="text-slate-400 font-medium">{t('hostDetail.vaultStatus')} :</span>
               <span className="font-mono text-emerald-400 flex items-center gap-1 font-semibold text-[11px]">
-                <Key className="w-3.5 h-3.5" /> {host.credential?.keyFingerprint ? t('hostDetail.vaultEncrypted') : t('hostDetail.vaultConfigured')}
+                <Key className="w-3.5 h-3.5" /> {host.credential?.id ? t('hostDetail.vaultEncrypted') : t('hostDetail.vaultConfigured')}
               </span>
             </div>
           </div>
