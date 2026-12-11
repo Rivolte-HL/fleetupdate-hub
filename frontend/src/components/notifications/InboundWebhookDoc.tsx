@@ -17,17 +17,20 @@ export const InboundWebhookDoc: React.FC<InboundWebhookDocProps> = ({
 }) => {
   const { t } = useLanguage();
 
+  const safeSecretPlaceholder =
+    webhookSecret && !webhookSecret.includes('••••') ? webhookSecret : 'YOUR_WEBHOOK_SECRET';
+
   const haYamlContent = `rest_command:
   fleetupdate_trigger_all:
     url: "${publicUrl || 'https://update.domain.com'}/api/webhooks/action"
     method: POST
     headers:
-      authorization: "Bearer ${webhookSecret || 'YOUR_SECRET'}"
+      authorization: "Bearer ${safeSecretPlaceholder}"
     content_type: "application/json"
     payload: '{"action":"TRIGGER_UPDATE_ALL"}'`;
 
   const curlContent = `curl -X POST "${publicUrl || 'https://update.domain.com'}/api/webhooks/action" \\
-  -H "Authorization: Bearer ${webhookSecret || 'YOUR_SECRET'}" \\
+  -H "Authorization: Bearer ${safeSecretPlaceholder}" \\
   -H "Content-Type: application/json" \\
   -d '{"action": "TRIGGER_UPDATE_ALL"}'`;
 

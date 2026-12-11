@@ -1,5 +1,6 @@
 import { prisma } from '../core/prisma.client.js';
 import { EncryptionService } from '../core/encryption.service.js';
+import { computeSafeKeyFingerprint, sanitizeKeyFingerprint } from '../core/credential-fingerprint.js';
 
 export interface RotateSecretInput {
   hostId: string;
@@ -8,7 +9,7 @@ export interface RotateSecretInput {
 
 export class VaultService {
   public static async listVaultEntries() {
-    return prisma.credential.findMany({
+    const entries = await prisma.credential.findMany({
       select: {
         id: true,
         hostId: true,
@@ -22,27 +23,37 @@ export class VaultService {
       },
       orderBy: { updatedAt: 'desc' }
     });
+
+    return entries.map((entry) => ({
+      ...entry,
+      keyFingerprint: sanitizeKeyFingerprint(entry.keyFingerprint)
+    }));
   }
 
   public static async rotateHostSecret(input: RotateSecretInput) {
     const { hostId, credentials } = input;
     const encryptedPayload = EncryptionService.encryptObject(credentials);
+    const authType = credentials.authType || 'API_SECRET';
+    const keyFingerprint = computeSafeKeyFingerprint(credentials);
 
     const updated = await prisma.credential.upsert({
       where: { hostId },
       create: {
         hostId,
         encryptedPayload,
-        authType: credentials.authType || 'API_SECRET',
-        keyFingerprint: credentials.tokenId || credentials.apiKey || credentials.username || 'Vault Secret'
+        authType,
+        keyFingerprint
       },
       update: {
         encryptedPayload,
-        authType: credentials.authType || 'API_SECRET',
-        keyFingerprint: credentials.tokenId || credentials.apiKey || credentials.username || 'Vault Secret'
+        authType,
+        keyFingerprint
       }
     });
 
-    return updated;
+    return {
+      ...updated,
+      keyFingerprint: sanitizeKeyFingerprint(updated.keyFingerprint)
+    };
   }
 }

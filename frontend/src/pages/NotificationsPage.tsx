@@ -279,20 +279,29 @@ export const NotificationsPage: React.FC = () => {
             {t('notifications.webhookSecretDesc')}
           </p>
           <div className="relative">
-            <input
-              type="text"
-              readOnly
-              value={settings.webhookSecret || '••••••••••••••••••••••••'}
-              className="w-full px-3.5 py-2 pr-10 rounded-xl bg-slate-950/80 border border-slate-700/60 text-slate-300 text-xs font-mono select-all"
-            />
-            <button
-              type="button"
-              onClick={() => copyToClipboard(settings.webhookSecret, 'webhookSecret')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 rounded cursor-pointer"
-              title="Copier le jeton secret"
-            >
-              {copiedKey === 'webhookSecret' ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-            </button>
+            {(() => {
+              const isWebhookSecretMasked =
+                !settings.webhookSecret || String(settings.webhookSecret).includes('••••');
+              return (
+                <>
+                  <input
+                    type="text"
+                    readOnly
+                    value={settings.webhookSecret || '••••••••••••••••••••••••'}
+                    className="w-full px-3.5 py-2 pr-10 rounded-xl bg-slate-950/80 border border-slate-700/60 text-slate-300 text-xs font-mono select-all"
+                  />
+                  <button
+                    type="button"
+                    disabled={isWebhookSecretMasked}
+                    onClick={() => copyToClipboard(settings.webhookSecret, 'webhookSecret')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 rounded cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    title={isWebhookSecretMasked ? 'Jeton masqué par sécurité' : 'Copier le jeton secret'}
+                  >
+                    {copiedKey === 'webhookSecret' ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  </button>
+                </>
+              );
+            })()}
           </div>
         </div>
       </div>

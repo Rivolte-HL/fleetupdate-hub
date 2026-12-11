@@ -2,6 +2,7 @@ import { Host, HostType } from '@prisma/client';
 import { prisma } from '../core/prisma.client.js';
 import { ServiceRegistry } from '../core/service.registry.js';
 import { EncryptionService } from '../core/encryption.service.js';
+import { computeSafeKeyFingerprint, sanitizeKeyFingerprint } from '../core/credential-fingerprint.js';
 import { VersionInfo, ChangelogItem } from '../types/adapter.types.js';
 
 export interface CreateHostInput {
@@ -24,8 +25,8 @@ export interface UpdateHostInput {
 }
 
 export class HostsService {
-  public static async listHosts(): Promise<Host[]> {
-    return prisma.host.findMany({
+  public static async listHosts() {
+    const hosts = await prisma.host.findMany({
       orderBy: { name: 'asc' },
       include: {
         credential: {
@@ -42,6 +43,16 @@ export class HostsService {
         }
       }
     });
+
+    return hosts.map((host) => ({
+      ...host,
+      credential: host.credential
+        ? {
+            ...host.credential,
+            keyFingerprint: sanitizeKeyFingerprint(host.credential.keyFingerprint)
+          }
+        : null
+    }));
   }
 
   public static async getHostById(id: string) {
@@ -71,6 +82,12 @@ export class HostsService {
 
     return {
       ...host,
+      credential: host.credential
+        ? {
+            ...host.credential,
+            keyFingerprint: sanitizeKeyFingerprint(host.credential.keyFingerprint)
+          }
+        : null,
       backupRecords: host.backupRecords.map((b) => ({
         ...b,
         sizeBytes: b.sizeBytes ? b.sizeBytes.toString() : '0'
@@ -98,7 +115,7 @@ export class HostsService {
           hostId: host.id,
           encryptedPayload,
           authType: input.credentials.authType || 'API_SECRET',
-          keyFingerprint: input.credentials.tokenId || input.credentials.apiKey || input.credentials.username || 'Vault Secret'
+          keyFingerprint: computeSafeKeyFingerprint(input.credentials)
         }
       });
     }
@@ -120,18 +137,20 @@ export class HostsService {
 
     if (input.credentials && Object.keys(input.credentials).length > 0) {
       const encryptedPayload = EncryptionService.encryptObject(input.credentials);
+      const authType = input.credentials.authType || 'API_SECRET';
+      const keyFingerprint = computeSafeKeyFingerprint(input.credentials);
       await prisma.credential.upsert({
         where: { hostId: host.id },
         create: {
           hostId: host.id,
           encryptedPayload,
-          authType: input.credentials.authType || 'API_SECRET',
-          keyFingerprint: input.credentials.tokenId || input.credentials.apiKey || input.credentials.username || 'Vault Secret'
+          authType,
+          keyFingerprint
         },
         update: {
           encryptedPayload,
-          authType: input.credentials.authType || 'API_SECRET',
-          keyFingerprint: input.credentials.tokenId || input.credentials.apiKey || input.credentials.username || 'Vault Secret'
+          authType,
+          keyFingerprint
         }
       });
     }
